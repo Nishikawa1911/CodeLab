@@ -1,12 +1,7 @@
-# Render Blueprint: репозиторийді Render-ге қосқанда CodeLab осы баптаулармен
-# іске қосылады — PostgreSQL дерекқоры + бір веб-сервис (API + сайт).
-databases:
-  - name: codelab-db
-    plan: free
-    region: frankfurt
-    databaseName: codelab
-    user: codelab
-
+# Render Blueprint: CodeLab бір веб-сервис ретінде (API + сайт) іске қосылады.
+# Дерекқор — сыртқы PostgreSQL (мыс. Neon-ның тегін жоспары, ол 30 күннен кейін
+# өшірілмейді). Blueprint жасағанда Render DATABASE_URL мәнін сұрайды:
+# Neon → Connection string (postgresql://...).
 services:
   - type: web
     name: codelab
@@ -19,9 +14,7 @@ services:
     autoDeploy: true
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: codelab-db
-          property: connectionString
+        sync: false                  # Render-де қолмен енгізіледі (құпия, репозиторийге жазылмайды)
       - key: JWT_SECRET_KEY
         generateValue: true          # Render ұзын кездейсоқ кілт жасайды
       - key: SEED_DEMO_PASSWORD
