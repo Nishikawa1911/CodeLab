@@ -13,7 +13,7 @@ ENV VITE_API_BASE_URL=/api/v1
 RUN npm run build
 
 # --- 2-кезең: backend + студент кодын тексеретін компиляторлар ---
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
