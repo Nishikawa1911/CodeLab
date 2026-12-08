@@ -1,0 +1,76 @@
+# CodeLab — толық жоба docker-compose (db + backend + frontend).
+#
+# Бұл файл "Программалау пәнінен виртуальды зертхана құру" жобасының БАРЛЫҚ
+# бөлігін (PostgreSQL, FastAPI backend, React frontend) бір команда арқылы
+# іске қосады:
+#
+#   docker compose up --build
+#
+# Жоба құрылымы (осы файлмен бір деңгейде):
+#   .
+#   ├── docker-compose.yml   ← осы файл
+#   ├── .env                 ← .env.example-ден көшіріп, өз мәндеріңізді жазыңыз
+#   ├── backend/             ← FastAPI + PostgreSQL + AI Assistant
+#   └── virtual-lab/         ← React + TypeScript + Vite frontend
+#
+# backend/docker-compose.yml — бұл тек backend-ті (+ PostgreSQL) оқшау,
+# frontend-сіз іске қосу үшін қалған баламалы нұсқа (backend әзірлеу кезінде
+# ыңғайлы). Осы түбірдегі (root) файл — толық, "бір батырмамен" іске қосу
+# сценарийі үшін.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: codelab_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codelab_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codelab_password}
+      POSTGRES_DB: ${POSTGRES_DB:-codelab_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - codelab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codelab_user}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    container_name: codelab_backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    # CODE_EXECUTION_BACKEND=docker қолданғыңыз келсе, хост Docker daemon-ге
+    # қолжетімділік үшін мынаны ағытыңыз (толығы backend/docker/README.md):
+    # volumes:
+    #   - /var/run/docker.sock:/var/run/docker.sock
+
+  frontend:
+    build:
+      context: ./virtual-lab
+      args:
+        # Браузердің өзі backend-ке осы мекенжай арқылы жүгінеді (контейнер
+        # ішінен емес — хост машинадан, сондықтан "backend" емес, "localhost").
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api/v1}
+    container_name: codelab_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  codelab_pgdata:
