@@ -7,6 +7,7 @@
 дұрыс HTTP статус-кодына және бірыңғай форматтағы JSON денеге айналдырады.
 """
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -81,7 +82,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def handle_validation_exception(_: Request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content=_error_body("VALIDATION_FAILED", "Жіберілген деректер дұрыс емес", exc.errors()),
+            content=_error_body("VALIDATION_FAILED", "Жіберілген деректер дұрыс емес", jsonable_encoder(exc.errors())),
         )
 
     @app.exception_handler(Exception)

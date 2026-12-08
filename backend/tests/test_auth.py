@@ -71,3 +71,19 @@ def test_me_returns_current_user(client: TestClient):
     resp = client.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200
     assert resp.json()["data"]["email"] == email
+
+
+def test_register_as_admin_is_rejected(client):
+    import uuid
+
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "first_name": "Хакер",
+            "last_name": "Тест",
+            "email": f"admin_{uuid.uuid4().hex[:8]}@test.kz",
+            "password": "secret123",
+            "role": "admin",
+        },
+    )
+    assert resp.status_code == 422
