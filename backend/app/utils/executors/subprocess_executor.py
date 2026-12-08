@@ -16,6 +16,8 @@ subprocess арқылы орындайды.
 """
 from __future__ import annotations
 
+import functools
+import os
 import platform
 import shutil
 import subprocess
@@ -44,6 +46,50 @@ _IS_POSIX = platform.system() in ("Linux", "Darwin")
 _NODE_MIN_MEMORY_MB = 1536
 
 
+@functools.lru_cache(maxsize=1)
+def _runner_ids() -> tuple[int, int] | None:
+    """
+    Сервер root ретінде жұмыс істесе және CODE_EXECUTION_RUN_AS_USER берілсе,
+    студент коды сол артықшылықсыз пайдаланушы атынан орындалады: ол сервердің
+    файлдарын өзгерте алмайды және сервер процесінің айнымалыларын
+    (/proc/<pid>/environ) оқи алмайды.
+    """
+    name = settings.CODE_EXECUTION_RUN_AS_USER
+    if not name or not _IS_POSIX or os.geteuid() != 0:
+        return None
+    import pwd
+
+    entry = pwd.getpwnam(name)
+    return entry.pw_uid, entry.pw_gid
+
+
+def _prepare_workdir(workdir: Path) -> None:
+    """Уақытша бумаға орындаушы пайдаланушының жазу құқығын беру."""
+    ids = _runner_ids()
+    if ids:
+        os.chown(workdir, *ids)
+
+
+def _sandbox_env(cwd: Path) -> dict[str, str]:
+    """
+    Студент кодына сервердің құпия айнымалылары (DATABASE_URL, JWT_SECRET_KEY,
+    AI_API_KEY, ...) берілмейді — тек ең қажетті айнымалылар.
+    """
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONIOENCODING": "utf-8",
+        "HOME": str(cwd),
+        "TMPDIR": str(cwd),
+    }
+    if os.name == "nt":  # Windows-та интерпретаторлар үшін қажетті жүйелік айнымалылар
+        for key in ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP"):
+            if key in os.environ:
+                env[key] = os.environ[key]
+    return env
+
+
 def _preexec_limits(memory_mb: int | None = None, cpu_seconds: int | None = None):
     """
     POSIX жүйелерде (Linux/macOS) баланы жады/процесс санымен шектейтін
@@ -60,6 +106,13 @@ def _preexec_limits(memory_mb: int | None = None, cpu_seconds: int | None = None
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
     except (ValueError, OSError):
         pass  # Кейбір контейнерлік/шектелген орталарда rlimit орнату мүмкін болмауы ықтимал
+
+    ids = _runner_ids()
+    if ids:
+        uid, gid = ids
+        os.setgroups([])
+        os.setgid(gid)
+        os.setuid(uid)
 
 
 def _run(
@@ -78,6 +131,9 @@ def _run(
             input=stdin_data,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_sandbox_env(cwd),
             timeout=timeout,
             preexec_fn=(lambda: _preexec_limits(memory_mb, cpu_seconds)) if _IS_POSIX else None,
         )
@@ -85,7 +141,8 @@ def _run(
         return result.returncode == 0, result.stdout, result.stderr, False, elapsed_ms
     except subprocess.TimeoutExpired as exc:
         elapsed_ms = int((time.perf_counter() - start) * 1000)
-        return False, exc.stdout or "", (exc.stderr or "") + "\nОрындау уақыты аяқталды (timeout)", True, elapsed_ms
+        out, err = (x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "") for x in (exc.stdout, exc.stderr))
+        return False, out, err + "\nОрындау уақыты аяқталды (timeout)", True, elapsed_ms
     except FileNotFoundError:
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         return False, "", "Сервер ортасында тиісті компилятор/интерпретатор орнатылмаған", False, elapsed_ms
@@ -194,6 +251,7 @@ def _execute_compiled_task(language: ProgrammingLanguage, code: str, tests: list
     total_ms = 0
     with tempfile.TemporaryDirectory(prefix="codelab_run_") as tmp:
         workdir = Path(tmp)
+        _prepare_workdir(workdir)
         run_cmd, err = _compile(language, code, workdir)
         if err is not None:
             message, infra = err
@@ -239,6 +297,7 @@ def _execute_compiled_custom(language: ProgrammingLanguage, code: str, stdin: st
     result = CustomRunResult()
     with tempfile.TemporaryDirectory(prefix="codelab_custom_") as tmp:
         workdir = Path(tmp)
+        _prepare_workdir(workdir)
         run_cmd, err = _compile(language, code, workdir)
         if err is not None:
             message, infra = err
@@ -277,6 +336,7 @@ def execute_task(language: ProgrammingLanguage, code: str, tests: list) -> RunRe
     total_ms = 0
     with tempfile.TemporaryDirectory(prefix="codelab_run_") as tmp:
         workdir = Path(tmp)
+        _prepare_workdir(workdir)
         outputs: list[str] = []
         for test in tests:
             script = _write_per_test_script(language, code, test.input, workdir)
@@ -324,6 +384,7 @@ def execute_custom(language: ProgrammingLanguage, code: str, stdin: str) -> Cust
     memory_mb = _NODE_MIN_MEMORY_MB if language == ProgrammingLanguage.JAVASCRIPT else None
     with tempfile.TemporaryDirectory(prefix="codelab_custom_") as tmp:
         workdir = Path(tmp)
+        _prepare_workdir(workdir)
         script = workdir / filename
         script.write_text(code, encoding="utf-8")
         success, stdout, stderr, timed_out, elapsed_ms = _run([interpreter, str(script)], workdir, stdin_data=stdin, memory_mb=memory_mb)

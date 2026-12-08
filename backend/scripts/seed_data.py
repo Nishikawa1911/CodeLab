@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.models.course import Course
@@ -19,6 +20,9 @@ from app.models.enums import CourseLevel, ProgrammingLanguage, TaskDifficulty, U
 from app.models.lesson import Lesson
 from app.models.task import Task, TaskTest
 from app.models.user import User
+
+
+DEMO_PASSWORD = settings.SEED_DEMO_PASSWORD or "password123"
 
 
 def run() -> None:
@@ -30,7 +34,7 @@ def run() -> None:
 
         teacher = User(
             email="teacher@edu.kz",
-            hashed_password=hash_password("password123"),
+            hashed_password=hash_password(DEMO_PASSWORD),
             first_name="Асхат",
             last_name="Болатұлы",
             role=UserRole.TEACHER,
@@ -38,7 +42,7 @@ def run() -> None:
         )
         student = User(
             email="student@edu.kz",
-            hashed_password=hash_password("password123"),
+            hashed_password=hash_password(DEMO_PASSWORD),
             first_name="Аружан",
             last_name="Серікова",
             role=UserRole.STUDENT,
@@ -48,7 +52,7 @@ def run() -> None:
         )
         admin = User(
             email="admin@edu.kz",
-            hashed_password=hash_password("password123"),
+            hashed_password=hash_password(DEMO_PASSWORD),
             first_name="Әкімші",
             last_name="Жүйеаралов",
             role=UserRole.ADMIN,
@@ -113,9 +117,10 @@ def run() -> None:
         db.commit()
 
         print("✅ Демо деректер сәтті қосылды:")
-        print("   Оқытушы: teacher@edu.kz / password123")
-        print("   Студент: student@edu.kz / password123")
-        print("   Әкімші:  admin@edu.kz / password123")
+        shown = "password123" if DEMO_PASSWORD == "password123" else "(SEED_DEMO_PASSWORD мәні)"
+        print(f"   Оқытушы: teacher@edu.kz / {shown}")
+        print(f"   Студент: student@edu.kz / {shown}")
+        print(f"   Әкімші:  admin@edu.kz / {shown}")
     finally:
         db.close()
 

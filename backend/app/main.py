@@ -7,8 +7,11 @@ CodeLab Backend — қолданбаның кіру нүктесі (entry point)
 Swagger құжаттамасы: http://localhost:8000/docs
 ReDoc құжаттамасы:   http://localhost:8000/redoc
 """
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -43,6 +46,15 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
+    @app.get("/health", tags=["Health"], summary="Health-check (Docker/K8s үшін)")
+    def health():
+        return {"success": True, "data": {"status": "healthy"}}
+
+    frontend = Path(settings.FRONTEND_DIST_DIR).resolve() if settings.FRONTEND_DIST_DIR else None
+    if frontend and (frontend / "index.html").is_file():
+        _mount_frontend(app, frontend)
+        return app
+
     @app.get("/", tags=["Health"], summary="API дұрыс жұмыс істеп тұрғанын тексеру")
     def root():
         return {
@@ -55,11 +67,25 @@ def create_app() -> FastAPI:
             },
         }
 
-    @app.get("/health", tags=["Health"], summary="Health-check (Docker/K8s үшін)")
-    def health():
-        return {"success": True, "data": {"status": "healthy"}}
-
     return app
+
+
+def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    """
+    React SPA-ны API-мен бір адрестен тарату: бар файл болса — сол файл,
+    әйтпесе index.html (клиенттік маршруттар үшін, мыс. /app/courses).
+    """
+    index = dist / "index.html"
+    reserved = (settings.API_V1_PREFIX.strip("/"), "docs", "redoc", "openapi.json")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str):
+        if full_path.split("/", 1)[0] in reserved:
+            raise HTTPException(status_code=404)
+        candidate = (dist / full_path).resolve()
+        if full_path and candidate.is_file() and candidate.is_relative_to(dist):
+            return FileResponse(candidate)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()

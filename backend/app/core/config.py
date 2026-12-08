@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     CODE_EXECUTION_MEMORY_MB: int = 256
     CODE_EXECUTION_CPU_LIMIT: float = 1.0
     CODE_EXECUTION_PIDS_LIMIT: int = 64
+    # Сервер root ретінде іске қосылса (мыс. Docker контейнерінде), студент
+    # коды осы артықшылықсыз (unprivileged) пайдаланушы атынан орындалады.
+    # Бос болса — сервер процесінің пайдаланушысы атынан (жергілікті әзірлеу).
+    CODE_EXECUTION_RUN_AS_USER: str = ""
+
+    # --- Бір сервисті орналастыру (Render т.б.) ---
+    # Құрастырылған frontend (virtual-lab/dist) бумасы. Берілсе, FastAPI
+    # API-мен қатар сайттың өзін де бір адрестен таратады.
+    FRONTEND_DIST_DIR: str = ""
+    # Демо аккаунттардың құпиясөзі (seed_data). Бос болса — "password123".
+    # Ашық интернетке шығарғанда міндетті түрде өзгертіңіз.
+    SEED_DEMO_PASSWORD: str = ""
 
     # --- Docker sandbox backend баптаулары ---
     DOCKER_PYTHON_IMAGE: str = "codelab-python-runner:latest"
